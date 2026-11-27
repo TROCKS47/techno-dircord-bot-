@@ -6,6 +6,14 @@ import discord
 import imageio_ffmpeg
 from discord.ext import commands
 
+print("DISCORD.PY VERSION:", discord.__version__)
+
+try:
+    import davey
+    print("DAVEY IST INSTALLIERT")
+except ImportError:
+    print("DAVEY FEHLT!")
+    
 intents = discord.Intents.default()
 intents.message_content = True
 
