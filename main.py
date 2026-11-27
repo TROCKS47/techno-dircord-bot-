@@ -1,8 +1,8 @@
 
 import os
 import asyncio
+import urllib.request
 import discord
-import yt_dlp
 import imageio_ffmpeg
 from discord.ext import commands
 
@@ -11,40 +11,43 @@ intents.message_content = True
 
 bot = commands.Bot(command_prefix="!", intents=intents)
 
-YDL_OPTIONS = {
-    "format": "bestaudio/best",
-    "noplaylist": True,
-    "default_search": "scsearch",
-    "quiet": True,
-}
+RADIO_URL = "https://www.radioguide.fm/listen/deutschland/mabu-beatz-radio-techno.m3u"
 
-FFMPEG_OPTIONS = {
-    "options": "-vn",
-}
+def get_stream_url():
+    request = urllib.request.Request(
+        RADIO_URL,
+        headers={"User-Agent": "Mozilla/5.0"}
+    )
+
+    with urllib.request.urlopen(request, timeout=20) as response:
+        content = response.read().decode("utf-8", errors="ignore")
+
+    for line in content.splitlines():
+        line = line.strip()
+        if line.startswith("http://") or line.startswith("https://"):
+            return line
+
+    raise Exception("Kein Audiostream in der Radio-Playlist gefunden.")
 
 @bot.event
 async def on_ready():
-    print(f"SoundCloud-Musikbot ist online: {bot.user}")
+    print(f"Techno-DJ online: {bot.user}")
 
 @bot.command()
 async def join(ctx):
     if ctx.author.voice is None:
-        await ctx.send("Du musst zuerst in einem Sprachkanal sein!")
+        await ctx.send("Du musst zuerst im Sprachkanal sein!")
         return
 
-    channel = ctx.author.voice.channel
-
     if ctx.voice_client is None:
-        await channel.connect()
-    else:
-        await ctx.voice_client.move_to(channel)
+        await ctx.author.voice.channel.connect()
 
     await ctx.send("Bin im Sprachkanal! 🎧")
 
 @bot.command()
-async def play(ctx, *, suche):
+async def play(ctx):
     if ctx.author.voice is None:
-        await ctx.send("Du musst zuerst in einem Sprachkanal sein!")
+        await ctx.send("Du musst zuerst im Sprachkanal sein!")
         return
 
     try:
@@ -52,32 +55,22 @@ async def play(ctx, *, suche):
         if voice is None:
             voice = await ctx.author.voice.channel.connect()
 
-        await ctx.send("🔎 Ich suche auf SoundCloud ...")
+        await ctx.send("🎧 Verbinde mit dem Techno-Radiosender ...")
 
-        info = await asyncio.to_thread(
-            lambda: yt_dlp.YoutubeDL(YDL_OPTIONS).extract_info(
-                suche, download=False
-            )
-        )
-
-        if "entries" in info:
-            info = next(iter(info["entries"]), None)
-
-        if not info:
-            await ctx.send("Leider nichts gefunden.")
-            return
+        stream = await asyncio.to_thread(get_stream_url)
 
         if voice.is_playing():
             voice.stop()
 
         audio = discord.FFmpegPCMAudio(
-            info["url"],
+            stream,
             executable=imageio_ffmpeg.get_ffmpeg_exe(),
-            options=FFMPEG_OPTIONS["options"],
+            before_options="-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
+            options="-vn"
         )
 
         voice.play(audio)
-        await ctx.send(f"🎶 Jetzt läuft: **{info['title']}**")
+        await ctx.send("🔥 Techno-Radio läuft!")
 
     except Exception as e:
         await ctx.send(f"Fehler beim Abspielen: {e}")
@@ -86,12 +79,12 @@ async def play(ctx, *, suche):
 async def stop(ctx):
     if ctx.voice_client and ctx.voice_client.is_playing():
         ctx.voice_client.stop()
-        await ctx.send("⏹️ Musik gestoppt!")
+        await ctx.send("Musik gestoppt!")
 
 @bot.command()
 async def leave(ctx):
     if ctx.voice_client:
         await ctx.voice_client.disconnect()
-        await ctx.send("Bin wieder draußen!")
+        await ctx.send("DJ ist raus!")
 
 bot.run(os.environ["DISCORD_TOKEN"])
