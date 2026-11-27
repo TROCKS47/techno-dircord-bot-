@@ -1,10 +1,10 @@
 
 import os
 import asyncio
-import urllib.request
 import traceback
 import discord
 import imageio_ffmpeg
+import yt_dlp
 from discord.ext import commands
 
 print("DISCORD.PY VERSION:", discord.__version__)
@@ -15,33 +15,42 @@ try:
 except ImportError:
     print("DAVEY FEHLT!")
 
-print("OPUS IN PYTHON GELADEN:", discord.opus.is_loaded())
-
 intents = discord.Intents.default()
 intents.message_content = True
 
 bot = commands.Bot(command_prefix="!", intents=intents)
 
-RADIO_URL = "https://www.radioguide.fm/listen/deutschland/mabu-beatz-radio-techno.m3u"
-
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 
+YDL_OPTIONS = {
+    "format": "bestaudio/best",
+    "noplaylist": True,
+    "quiet": True,
+    "no_warnings": True,
+    "default_search": "scsearch1",
+}
 
-def get_stream_url():
-    request = urllib.request.Request(
-        RADIO_URL,
-        headers={"User-Agent": "Mozilla/5.0"}
-    )
 
-    with urllib.request.urlopen(request, timeout=20) as response:
-        content = response.read().decode("utf-8", errors="ignore")
+def find_soundcloud_track():
+    with yt_dlp.YoutubeDL(YDL_OPTIONS) as ydl:
+        info = ydl.extract_info(
+            "scsearch1: techno mix",
+            download=False
+        )
 
-    for line in content.splitlines():
-        line = line.strip()
-        if line.startswith(("http://", "https://")):
-            return line
+        if "entries" in info:
+            entries = list(info["entries"])
+            if not entries:
+                raise Exception("Keine SoundCloud-Tracks gefunden.")
+            info = entries[0]
 
-    raise Exception("Kein Audiostream in der Radio-Playlist gefunden.")
+        if not info.get("url"):
+            raise Exception("Kein Audiostream gefunden.")
+
+        print("TRACK:", info.get("title"))
+        print("URL GEFUNDEN")
+
+        return info
 
 
 @bot.event
@@ -62,8 +71,6 @@ async def join(ctx):
         if voice is not None:
             await voice.disconnect(force=True)
 
-        print(f"Verbinde mit Sprachkanal: {channel.name}")
-
         voice = await channel.connect(
             timeout=30,
             reconnect=True
@@ -71,17 +78,15 @@ async def join(ctx):
 
         await asyncio.sleep(2)
 
-        print("JOIN-STATUS:", voice.is_connected())
-
         if voice.is_connected():
-            await ctx.send("Bin wirklich im Sprachkanal! 🎧")
+            await ctx.send("Bin im Sprachkanal! 🎧")
         else:
-            await ctx.send("Sprachverbindung wurde wieder getrennt.")
+            await ctx.send("Sprachverbindung fehlgeschlagen.")
 
     except Exception as e:
         print("JOIN-FEHLER:", repr(e))
         traceback.print_exc()
-        await ctx.send(f"Join fehlgeschlagen: {type(e).__name__}: {e}")
+        await ctx.send(f"Join-Fehler: {type(e).__name__}: {e}")
 
 
 @bot.command()
@@ -99,17 +104,17 @@ async def play(ctx):
                 reconnect=True
             )
 
-        await ctx.send("🎧 Verbinde mit dem Techno-Radiosender ...")
+        await ctx.send("🔎 Suche Techno auf SoundCloud ...")
 
-        stream = await asyncio.to_thread(get_stream_url)
+        info = await asyncio.to_thread(find_soundcloud_track)
 
-        print("GEFUNDENER STREAM:", stream)
+        print("GEFUNDENER TRACK:", info.get("title"))
 
         if voice.is_playing():
             voice.stop()
 
         audio = discord.FFmpegOpusAudio(
-            stream,
+            info["url"],
             executable=FFMPEG_PATH,
             before_options="-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
             options="-vn"
@@ -120,7 +125,9 @@ async def play(ctx):
             after=lambda error: print("AUDIO-FEHLER:", repr(error))
         )
 
-        await ctx.send("🔥 Techno-Radio wurde gestartet!")
+        await ctx.send(
+            f"🔥 SoundCloud gestartet: **{info.get('title', 'Techno-Track')}**"
+        )
 
     except Exception as e:
         print("ECHTER PLAY-FEHLER:", repr(e))
@@ -145,7 +152,7 @@ async def leave(ctx):
         await ctx.voice_client.disconnect(force=True)
         await ctx.send("DJ ist raus!")
     else:
-        await ctx.send("Der Bot ist gerade nicht im Sprachkanal.")
+        await ctx.send("Der Bot ist nicht im Sprachkanal.")
 
 
 bot.run(os.environ["DISCORD_TOKEN"])
