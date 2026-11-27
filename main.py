@@ -15,17 +15,16 @@ YDL_OPTIONS = {
     "format": "bestaudio/best",
     "noplaylist": True,
     "default_search": "scsearch",
-    "quiet": True
+    "quiet": True,
 }
 
 FFMPEG_OPTIONS = {
-    "before_options": "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
-    "options": "-vn"
+    "options": "-vn",
 }
 
 @bot.event
 async def on_ready():
-    print(f"Musikbot ist online: {bot.user}")
+    print(f"SoundCloud-Musikbot ist online: {bot.user}")
 
 @bot.command()
 async def join(ctx):
@@ -53,7 +52,7 @@ async def play(ctx, *, suche):
         if voice is None:
             voice = await ctx.author.voice.channel.connect()
 
-        await ctx.send("🔎 Ich suche deine Musik ...")
+        await ctx.send("🔎 Ich suche auf SoundCloud ...")
 
         info = await asyncio.to_thread(
             lambda: yt_dlp.YoutubeDL(YDL_OPTIONS).extract_info(
@@ -74,7 +73,7 @@ async def play(ctx, *, suche):
         audio = discord.FFmpegPCMAudio(
             info["url"],
             executable=imageio_ffmpeg.get_ffmpeg_exe(),
-            **FFMPEG_OPTIONS
+            options=FFMPEG_OPTIONS["options"],
         )
 
         voice.play(audio)
