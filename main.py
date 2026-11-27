@@ -15,12 +15,16 @@ try:
 except ImportError:
     print("DAVEY FEHLT!")
 
+print("OPUS IN PYTHON GELADEN:", discord.opus.is_loaded())
+
 intents = discord.Intents.default()
 intents.message_content = True
 
 bot = commands.Bot(command_prefix="!", intents=intents)
 
 RADIO_URL = "https://www.radioguide.fm/listen/deutschland/mabu-beatz-radio-techno.m3u"
+
+FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 
 
 def get_stream_url():
@@ -104,16 +108,16 @@ async def play(ctx):
         if voice.is_playing():
             voice.stop()
 
-        audio = discord.FFmpegPCMAudio(
+        audio = discord.FFmpegOpusAudio(
             stream,
-            executable=imageio_ffmpeg.get_ffmpeg_exe(),
+            executable=FFMPEG_PATH,
             before_options="-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
             options="-vn"
         )
 
         voice.play(
             audio,
-            after=lambda error: print("FFMPEG-FEHLER:", repr(error))
+            after=lambda error: print("AUDIO-FEHLER:", repr(error))
         )
 
         await ctx.send("🔥 Techno-Radio wurde gestartet!")
