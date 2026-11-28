@@ -7,7 +7,6 @@ from discord.ext import commands
 import imageio_ffmpeg
 
 
-# Discord-Einstellungen
 intents = discord.Intents.default()
 intents.message_content = True
 
@@ -15,7 +14,6 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 
-# FluxFM Techno Underground – direkter MP3-Livestream
 RADIO_URL = (
     "https://streams.fluxfm.de/"
     "technoug/mp3-128/streams.fluxfm.de/"
@@ -24,9 +22,7 @@ RADIO_URL = (
 
 async def get_voice_client(ctx):
     if not ctx.author.voice or not ctx.author.voice.channel:
-        await ctx.send(
-            "Du musst zuerst selbst in einem Sprachkanal sein."
-        )
+        await ctx.send("Bitte zuerst einem Sprachkanal beitreten.")
         return None
 
     channel = ctx.author.voice.channel
@@ -51,6 +47,20 @@ async def get_voice_client(ctx):
     )
 
 
+def play_audio(voice, audio, label):
+    if voice.is_playing() or voice.is_paused():
+        voice.stop()
+
+    def after_play(error):
+        if error:
+            print(f"{label} AUDIO-FEHLER: {repr(error)}", flush=True)
+        else:
+            print(f"{label}: Wiedergabe beendet.", flush=True)
+
+    voice.play(audio, after=after_play)
+    print(f"{label}: Wiedergabe gestartet.", flush=True)
+
+
 @bot.event
 async def on_ready():
     print(f"Techno-DJ online: {bot.user}", flush=True)
@@ -62,26 +72,41 @@ async def on_ready():
 async def join(ctx):
     try:
         voice = await get_voice_client(ctx)
-
         if voice:
             await ctx.send("Bin im Sprachkanal!")
-
     except Exception as error:
         print(f"JOIN-FEHLER: {repr(error)}", flush=True)
         await ctx.send("Fehler beim Beitreten.")
 
 
 @bot.command()
-async def play(ctx):
+async def testton(ctx):
     voice = await get_voice_client(ctx)
-
     if not voice:
         return
 
-    if voice.is_playing() or voice.is_paused():
-        voice.stop()
+    try:
+        audio = discord.FFmpegOpusAudio(
+            "sine=frequency=440:sample_rate=48000:duration=8",
+            executable=FFMPEG_PATH,
+            before_options="-f lavfi",
+            options="-af volume=0.15 -vn",
+        )
 
-    await ctx.send("Ich verbinde mich mit FluxFM Techno Underground ...")
+        play_audio(voice, audio, "TESTTON")
+        await ctx.send("Testton läuft jetzt für 8 Sekunden.")
+
+    except Exception as error:
+        print(f"TESTTON-FEHLER: {repr(error)}", flush=True)
+        logging.exception("Testton-Fehler")
+        await ctx.send("Testton konnte nicht gestartet werden.")
+
+
+@bot.command()
+async def play(ctx):
+    voice = await get_voice_client(ctx)
+    if not voice:
+        return
 
     try:
         audio = discord.FFmpegOpusAudio(
@@ -92,40 +117,16 @@ async def play(ctx):
                 "-reconnect_streamed 1 "
                 "-reconnect_delay_max 5"
             ),
-            options="-vn -loglevel warning",
+            options="-vn",
         )
 
-        def after_play(error):
-            if error:
-                print(
-                    f"AUDIO-FEHLER: {repr(error)}",
-                    flush=True,
-                )
-            else:
-                print(
-                    "Radiostream beendet.",
-                    flush=True,
-                )
-
-        voice.play(audio, after=after_play)
-
-        print("FLUXFM: Wiedergabe gestartet.", flush=True)
-
-        await ctx.send(
-            "Techno-Radio läuft! 🔊"
-        )
+        play_audio(voice, audio, "FLUXFM")
+        await ctx.send("FluxFM Techno Underground läuft!")
 
     except Exception as error:
-        print(
-            f"RADIO-PLAY-FEHLER: {repr(error)}",
-            flush=True,
-        )
-        logging.exception("Radio-Wiedergabefehler")
-
-        await ctx.send(
-            "Radio konnte nicht gestartet werden. "
-            "Bitte schau in die Railway-Logs."
-        )
+        print(f"RADIO-FEHLER: {repr(error)}", flush=True)
+        logging.exception("Radio-Fehler")
+        await ctx.send("Radio konnte nicht gestartet werden.")
 
 
 @bot.command()
@@ -163,8 +164,6 @@ async def on_command_error(ctx, error):
 token = os.getenv("DISCORD_TOKEN")
 
 if not token:
-    raise RuntimeError(
-        "DISCORD_TOKEN fehlt in den Railway-Variablen."
-    )
+    raise RuntimeError("DISCORD_TOKEN fehlt in Railway.")
 
 bot.run(token)
