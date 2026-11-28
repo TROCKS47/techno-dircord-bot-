@@ -9,7 +9,7 @@ import yt_dlp
 import imageio_ffmpeg
 
 
-# Discord-Grundeinstellungen
+# Discord
 intents = discord.Intents.default()
 intents.message_content = True
 
@@ -17,20 +17,26 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 
+# Fest ausgewählter Techno-Mix
+YOUTUBE_URL = "https://www.youtube.com/watch?v=MoLSQPtyLWE"
+
 YDL_OPTIONS = {
     "format": "bestaudio/best",
     "noplaylist": True,
     "quiet": True,
-    "no_warnings": True,
+    "no_warnings": False,
+    "extractor_args": {
+        "youtube": {
+            "player_client": ["web_safari"]
+        }
+    },
 }
 
 
-# Zeigt an, ob FFmpeg tatsächlich Audiopakete liefert
 class DebugAudioSource(discord.AudioSource):
     def __init__(self, source):
         self.source = source
         self.packet_count = 0
-        self.first_packet_logged = False
 
     def read(self):
         data = self.source.read()
@@ -38,24 +44,20 @@ class DebugAudioSource(discord.AudioSource):
         if data:
             self.packet_count += 1
 
-            if not self.first_packet_logged:
+            if self.packet_count == 1:
                 print(
-                    "AUDIO-DIAGNOSE: Erstes Audiopaket empfangen. "
-                    f"Groesse: {len(data)} Bytes",
+                    f"AUDIO: Erstes Paket ({len(data)} Bytes)",
                     flush=True,
                 )
-                self.first_packet_logged = True
 
-            if self.packet_count % 250 == 0:
+            if self.packet_count % 1000 == 0:
                 print(
-                    f"AUDIO-DIAGNOSE: {self.packet_count} Audiopakete "
-                    "empfangen.",
+                    f"AUDIO: {self.packet_count} Pakete gesendet",
                     flush=True,
                 )
         else:
             print(
-                "AUDIO-DIAGNOSE: Audiostream beendet. "
-                f"Pakete insgesamt: {self.packet_count}",
+                f"AUDIO: Stream beendet nach {self.packet_count} Paketen",
                 flush=True,
             )
 
@@ -68,24 +70,19 @@ class DebugAudioSource(discord.AudioSource):
         self.source.cleanup()
 
 
-def find_soundcloud_track():
+def get_youtube_audio():
     with yt_dlp.YoutubeDL(YDL_OPTIONS) as ydl:
-        result = ydl.extract_info(
-            "scsearch1: techno mix",
-            download=False,
-        )
+        info = ydl.extract_info(YOUTUBE_URL, download=False)
 
-        entries = result.get("entries") or []
+        if not info or not info.get("url"):
+            raise RuntimeError("YouTube hat keinen Audiostream geliefert.")
 
-        if not entries:
-            raise RuntimeError("SoundCloud hat keinen Track gefunden.")
-
-        return entries[0]
+        return info
 
 
 async def get_voice_client(ctx):
     if not ctx.author.voice or not ctx.author.voice.channel:
-        await ctx.send("Du musst zuerst selbst in einem Sprachkanal sein.")
+        await ctx.send("Du musst zuerst in einem Sprachkanal sein.")
         return None
 
     channel = ctx.author.voice.channel
@@ -105,59 +102,55 @@ async def get_voice_client(ctx):
     return await channel.connect(
         timeout=30,
         reconnect=True,
-        self_deaf=True,
+        self_deaf=False,
+        self_mute=False,
     )
 
 
 @bot.event
 async def on_ready():
     print(f"Techno-DJ online: {bot.user}", flush=True)
-    print(f"DISCORD.PY VERSION: {discord.__version__}", flush=True)
-    print(f"FFMPEG: {FFMPEG_PATH}", flush=True)
+    print(f"discord.py: {discord.__version__}", flush=True)
+    print(f"FFmpeg: {FFMPEG_PATH}", flush=True)
 
 
 @bot.command()
 async def join(ctx):
     try:
         voice = await get_voice_client(ctx)
+
         if voice:
             await ctx.send("Bin im Sprachkanal!")
     except Exception as error:
         print(f"JOIN-FEHLER: {repr(error)}", flush=True)
-        await ctx.send(f"Beitreten fehlgeschlagen: {error}")
+        await ctx.send("Fehler beim Beitreten.")
 
 
 @bot.command()
 async def play(ctx):
     voice = await get_voice_client(ctx)
+
     if not voice:
         return
 
     if voice.is_playing() or voice.is_paused():
         voice.stop()
 
-    await ctx.send("Ich suche einen SoundCloud-Track ...")
+    await ctx.send("Ich lade deinen Techno-Mix von YouTube ...")
 
     try:
-        info = await asyncio.to_thread(find_soundcloud_track)
+        info = await asyncio.to_thread(get_youtube_audio)
 
-        track_title = info.get("title", "Unbekannter Track")
-        stream_url = info.get("url")
+        title = info.get("title", "Techno-Mix")
+        stream_url = info["url"]
 
-        if not stream_url:
-            raise RuntimeError("SoundCloud hat keine Audio-URL geliefert.")
-
-        print(f"GEFUNDENER TRACK: {track_title}", flush=True)
+        print(f"YOUTUBE TRACK: {title}", flush=True)
         print(
-            "STREAM-DATEN: "
-            f"Format={info.get('format')} | "
-            f"Ext={info.get('ext')} | "
-            f"Protokoll={info.get('protocol')} | "
-            f"Audio-Codec={info.get('acodec')} | "
-            f"Dauer={info.get('duration')}",
+            f"FORMAT: {info.get('format')} | "
+            f"CODEC: {info.get('acodec')} | "
+            f"PROTOKOLL: {info.get('protocol')}",
             flush=True,
         )
-        print("URL GEFUNDEN – Adresse wird nicht ausgegeben.", flush=True)
 
         audio = discord.FFmpegOpusAudio(
             stream_url,
@@ -176,16 +169,19 @@ async def play(ctx):
             if error:
                 print(f"AUDIO-FEHLER: {repr(error)}", flush=True)
             else:
-                print("AUDIO-ENDE: Wiedergabe beendet.", flush=True)
+                print("WIEDERGABE BEENDET", flush=True)
 
         voice.play(source, after=after_play)
 
-        await ctx.send(f"SoundCloud gestartet: **{track_title}**")
+        await ctx.send(f"Techno-Mix gestartet: **{title}**")
 
     except Exception as error:
-        print(f"ECHTER PLAY-FEHLER: {repr(error)}", flush=True)
-        logging.exception("Fehler beim Abspielen")
-        await ctx.send(f"Fehler beim Abspielen: {error}")
+        print(f"YOUTUBE-PLAY-FEHLER: {repr(error)}", flush=True)
+        logging.exception("YouTube-Wiedergabefehler")
+        await ctx.send(
+            "YouTube konnte den Mix gerade nicht laden. "
+            "Schau bitte in die Railway-Logs."
+        )
 
 
 @bot.command()
@@ -196,7 +192,7 @@ async def stop(ctx):
         voice.stop()
         await ctx.send("Musik gestoppt.")
     else:
-        await ctx.send("Gerade läuft keine Musik.")
+        await ctx.send("Es läuft gerade keine Musik.")
 
 
 @bot.command()
@@ -217,12 +213,12 @@ async def on_command_error(ctx, error):
     if isinstance(error, commands.CommandNotFound):
         return
 
-    await ctx.send(f"Da ist ein Fehler aufgetreten: {error}")
+    await ctx.send(f"Fehler: {error}")
 
 
 token = os.getenv("DISCORD_TOKEN")
 
 if not token:
-    raise RuntimeError("DISCORD_TOKEN fehlt in den Railway-Variablen.")
+    raise RuntimeError("DISCORD_TOKEN fehlt in Railway.")
 
 bot.run(token)
