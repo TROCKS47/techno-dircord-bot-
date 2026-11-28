@@ -1,6 +1,7 @@
 
 import os
 import logging
+import asyncio
 
 import discord
 from discord.ext import commands
@@ -47,6 +48,22 @@ async def get_voice_client(ctx):
     )
 
 
+def print_voice_status(voice, label):
+    print(f"--- {label} STATUS ---", flush=True)
+    print(f"Verbunden: {voice.is_connected()}", flush=True)
+    print(f"Spielt Audio: {voice.is_playing()}", flush=True)
+    print(f"Pausiert: {voice.is_paused()}", flush=True)
+    print(f"Kanal: {voice.channel}", flush=True)
+
+    try:
+        print(f"Sprach-Latenz: {voice.latency}", flush=True)
+        print(f"Durchschnittliche Latenz: {voice.average_latency}", flush=True)
+    except Exception as error:
+        print(f"LATENZ-FEHLER: {repr(error)}", flush=True)
+
+    print(f"--- ENDE {label} STATUS ---", flush=True)
+
+
 def play_audio(voice, audio, label):
     if voice.is_playing() or voice.is_paused():
         voice.stop()
@@ -57,8 +74,11 @@ def play_audio(voice, audio, label):
         else:
             print(f"{label}: Wiedergabe beendet.", flush=True)
 
+        print_voice_status(voice, f"{label} NACHHER")
+
     voice.play(audio, after=after_play)
     print(f"{label}: Wiedergabe gestartet.", flush=True)
+    print_voice_status(voice, f"{label} SOFORT")
 
 
 @bot.event
@@ -73,6 +93,7 @@ async def join(ctx):
     try:
         voice = await get_voice_client(ctx)
         if voice:
+            print_voice_status(voice, "JOIN")
             await ctx.send("Bin im Sprachkanal!")
     except Exception as error:
         print(f"JOIN-FEHLER: {repr(error)}", flush=True)
@@ -95,6 +116,12 @@ async def testton(ctx):
 
         play_audio(voice, audio, "TESTTON")
         await ctx.send("Testton läuft jetzt für 8 Sekunden.")
+
+        await asyncio.sleep(2)
+        print_voice_status(voice, "TESTTON NACH 2 SEKUNDEN")
+
+        await asyncio.sleep(4)
+        print_voice_status(voice, "TESTTON NACH 6 SEKUNDEN")
 
     except Exception as error:
         print(f"TESTTON-FEHLER: {repr(error)}", flush=True)
